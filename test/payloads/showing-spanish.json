@@ -1,0 +1,29 @@
+{
+  "message": {
+    "type": "tool-calls",
+    "call": {
+      "id": "test-call-1",
+      "customer": {
+        "number": "+12145550199"
+      }
+    },
+    "toolCallList": [
+      {
+        "id": "call_book_showing",
+        "type": "function",
+        "function": {
+          "name": "book_showing",
+          "arguments": {
+            "name": "Maria Lopez",
+            "callback_number": "469-555-0147",
+            "bedrooms": "2",
+            "budget": "1800",
+            "area": "Oak Lawn",
+            "preferred_time": "Saturday 11 AM",
+            "language": "Spanish"
+          }
+        }
+      }
+    ]
+  }
+}

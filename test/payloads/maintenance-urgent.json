@@ -1,0 +1,31 @@
+{
+  "message": {
+    "type": "tool-calls",
+    "call": {
+      "id": "test-call-1",
+      "customer": {
+        "number": "+12145550199"
+      }
+    },
+    "toolCallList": [
+      {
+        "id": "call_create_maintenance_ticket",
+        "type": "function",
+        "function": {
+          "name": "create_maintenance_ticket",
+          "arguments": {
+            "tenant_name": "John Carter",
+            "property_address": "4521 Maple Ave, Dallas",
+            "unit": "3B",
+            "callback_number": "214-555-0199",
+            "issue": "Water leaking from the bathroom ceiling since this morning",
+            "urgency": "urgent",
+            "permission_to_enter": "yes",
+            "pets": "one dog",
+            "language": "English"
+          }
+        }
+      }
+    ]
+  }
+}

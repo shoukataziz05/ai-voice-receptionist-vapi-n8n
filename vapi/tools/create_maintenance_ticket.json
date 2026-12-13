@@ -1,0 +1,64 @@
+{
+  "type": "function",
+  "function": {
+    "name": "create_maintenance_ticket",
+    "description": "Creates a maintenance ticket for a tenant and returns the ticket number. Call it after you have collected the tenant name, property address, unit, callback number, the issue and its urgency. Read the returned ticket number to the caller.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "tenant_name": {
+          "type": "string",
+          "description": "Full name of the tenant"
+        },
+        "property_address": {
+          "type": "string",
+          "description": "Street address of the property"
+        },
+        "unit": {
+          "type": "string",
+          "description": "Unit or apartment number, if any"
+        },
+        "callback_number": {
+          "type": "string",
+          "description": "Best phone number to call the tenant back"
+        },
+        "issue": {
+          "type": "string",
+          "description": "Short description of the problem and when it started"
+        },
+        "urgency": {
+          "type": "string",
+          "enum": [
+            "emergency",
+            "urgent",
+            "routine"
+          ],
+          "description": "emergency = gas, fire, smoke, carbon monoxide; urgent = no heat in freezing weather, no AC in extreme heat, major leak, flooding, sewage, no power, lockout, door that will not lock; routine = everything else"
+        },
+        "permission_to_enter": {
+          "type": "string",
+          "description": "yes or no - may the team enter if nobody is home"
+        },
+        "pets": {
+          "type": "string",
+          "description": "Any pets in the unit"
+        },
+        "language": {
+          "type": "string",
+          "description": "English or Spanish"
+        }
+      },
+      "required": [
+        "tenant_name",
+        "property_address",
+        "callback_number",
+        "issue",
+        "urgency"
+      ]
+    }
+  },
+  "server": {
+    "url": "https://YOUR-N8N-DOMAIN/webhook/vapi-ava",
+    "timeoutSeconds": 20
+  }
+}

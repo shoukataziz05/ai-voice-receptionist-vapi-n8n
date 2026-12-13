@@ -1,0 +1,21 @@
+{
+  "message": {
+    "type": "end-of-call-report",
+    "call": {
+      "id": "test-call-1",
+      "customer": {
+        "number": "+12145550199"
+      }
+    },
+    "startedAt": "2026-12-13T19:40:00Z",
+    "durationSeconds": 74,
+    "endedReason": "customer-ended-call",
+    "analysis": {
+      "summary": "Tenant John Carter reported an urgent ceiling leak at 4521 Maple Ave unit 3B. Ticket created and on-call team alerted."
+    },
+    "artifact": {
+      "recordingUrl": "https://example.com/recording.wav",
+      "transcript": "AI: Thank you for calling Acme Property Management...\nUser: I have a water leak in my bathroom ceiling."
+    }
+  }
+}

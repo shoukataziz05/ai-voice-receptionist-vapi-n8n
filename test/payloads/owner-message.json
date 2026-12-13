@@ -1,0 +1,27 @@
+{
+  "message": {
+    "type": "tool-calls",
+    "call": {
+      "id": "test-call-1",
+      "customer": {
+        "number": "+12145550199"
+      }
+    },
+    "toolCallList": [
+      {
+        "id": "call_take_message",
+        "type": "function",
+        "function": {
+          "name": "take_message",
+          "arguments": {
+            "caller_type": "new_owner_lead",
+            "name": "David Kim",
+            "callback_number": "972-555-0110",
+            "message": "Owns 3 rental homes in Plano, wants pricing for full management. Best time: weekday afternoons.",
+            "language": "English"
+          }
+        }
+      }
+    ]
+  }
+}

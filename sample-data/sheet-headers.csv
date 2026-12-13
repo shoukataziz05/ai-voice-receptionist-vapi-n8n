@@ -1,0 +1,5 @@
+Tab,Columns
+Maintenance,"Ticket ID | Date | Tenant Name | Address | Unit | Phone | Issue | Urgency | Permission To Enter | Pets | Language | Status | Call ID"
+Showings,"Request ID | Date | Name | Phone | Email | Area | Bedrooms | Budget | Move-in Date | Pets | Preferred Time | Language | Status | Call ID"
+Messages,"Message ID | Date | Caller Type | Name | Phone | Property | Message | Language | Call ID"
+Call Log,"Call ID | Date | Caller | Duration (s) | Ended Reason | Summary | Recording | Transcript"

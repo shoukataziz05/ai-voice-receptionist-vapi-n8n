@@ -1,0 +1,711 @@
+{
+  "name": "Ava - AI Voice Receptionist (Vapi) - Property Management",
+  "nodes": [
+    {
+      "id": "1ebf037c-4f5f-4b68-b0aa-3ca0e34d23b0",
+      "name": "Sticky Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -760,
+        -520
+      ],
+      "parameters": {
+        "width": 640,
+        "height": 470,
+        "color": 4,
+        "content": "## Ava - AI Voice Receptionist (Vapi + n8n)\n### For property management companies\n\n**How it works**\n- Tenants / renters / owners call the business number. **Vapi** runs the live voice (speech-to-text, GPT-4.1, voice) as **Ava**.\n- During the call Ava calls 3 tools. Each one hits this n8n webhook:\n  - **create_maintenance_ticket**: saves a ticket, emergency/urgent ones alert the on-call team by email\n  - **book_showing**: saves a showing request for a leasing agent\n  - **take_message**: owner / office messages\n- n8n replies to Vapi instantly with the ticket / request ID, so Ava can read it to the caller.\n- After the call, Vapi sends an **end-of-call report**: summary, transcript and recording get logged and emailed to the office.\n\n**Stack:** Vapi - n8n - Google Sheets - Gmail\nWorks 24/7, English + Spanish.\n\nBuilt by **Shoukat Aziz** - Aziz Digital Solutions"
+      }
+    },
+    {
+      "id": "d27164a5-6309-41a1-811f-7cc1e6ebc0d1",
+      "name": "Sticky Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -760,
+        -20
+      ],
+      "parameters": {
+        "width": 640,
+        "height": 560,
+        "color": 7,
+        "content": "### Setup\n1. **Public URL**: n8n must be reachable from the internet (VPS or ngrok tunnel). Webhook path: **/webhook/vapi-ava**\n2. **Google Sheets**: one spreadsheet with 4 tabs (header row only):\n   - **Maintenance**: Ticket ID | Date | Tenant Name | Address | Unit | Phone | Issue | Urgency | Permission To Enter | Pets | Language | Status | Call ID\n   - **Showings**: Request ID | Date | Name | Phone | Email | Area | Bedrooms | Budget | Move-in Date | Pets | Preferred Time | Language | Status | Call ID\n   - **Messages**: Message ID | Date | Caller Type | Name | Phone | Property | Message | Language | Call ID\n   - **Call Log**: Call ID | Date | Caller | Duration (s) | Ended Reason | Summary | Recording | Transcript\n   Select it in the 4 Google Sheets nodes.\n3. **Gmail**: connect it, and set the on-call / office email in both Gmail nodes.\n4. **Vapi**: in the assistant, set the **Server URL** to the webhook URL, turn on the *end-of-call-report* server message, and add the 3 function tools (same URL).\n5. Publish this workflow."
+      }
+    },
+    {
+      "id": "40489297-37b2-4013-8653-85297a3acddf",
+      "name": "Vapi Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        200
+      ],
+      "webhookId": "fa280333-6ced-4887-9425-f5d179891701",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "vapi-ava",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "2ed00ba4-d4f3-46ff-ae49-40fe0abbd8ee",
+      "name": "Message Type",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        240,
+        200
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "d10118fa-fdc3-4161-bada-9d645f92a9fe",
+                    "leftValue": "={{ $json.body.message.type }}",
+                    "rightValue": "tool-calls",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Tool Calls"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "7d2a08d8-5a2d-487f-8f38-2344b88f873b",
+                    "leftValue": "={{ $json.body.message.type }}",
+                    "rightValue": "end-of-call-report",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "End of Call Report"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "Other Events"
+        }
+      }
+    },
+    {
+      "id": "385a39c1-6605-4d0c-a426-d6454a326cb4",
+      "name": "Process Tool Calls",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Vapi sends: body.message.toolCallList = [{ id, function: { name, arguments } }]\nconst msg = $input.first().json.body?.message || {};\nconst calls = msg.toolCallList || msg.toolCalls || [];\nconst caller = msg.call?.customer?.number || msg.customer?.number || '';\nconst callId = msg.call?.id || '';\nconst now = new Date();\nconst stamp = now.toISOString();\nconst rand = () => Math.floor(1000 + Math.random() * 9000);\n\nconst results = [];\nconst records = [];\n\nfor (const tc of calls) {\n  const name = tc.function?.name || tc.name;\n  let a = tc.function?.arguments ?? tc.arguments ?? {};\n  if (typeof a === 'string') { try { a = JSON.parse(a); } catch (e) { a = {}; } }\n  const phone = a.callback_number || caller;\n  let result = '';\n\n  if (name === 'create_maintenance_ticket') {\n    const urgency = String(a.urgency || 'routine').toLowerCase();\n    const id = 'MR-' + String(phone).replace(/\\D/g, '').slice(-4) + '-' + rand();\n    records.push({ type: 'maintenance', 'Ticket ID': id, 'Date': stamp, 'Tenant Name': a.tenant_name || '',\n      'Address': a.property_address || '', 'Unit': a.unit || '', 'Phone': phone, 'Issue': a.issue || '',\n      'Urgency': urgency, 'Permission To Enter': a.permission_to_enter || '', 'Pets': a.pets || '',\n      'Language': a.language || 'English', 'Status': 'Open', 'Call ID': callId });\n    result = urgency === 'emergency' || urgency === 'urgent'\n      ? 'Ticket ' + id + ' created and marked ' + urgency.toUpperCase() + '. The on-call maintenance team has been alerted and will call back shortly.'\n      : 'Ticket ' + id + ' created. The maintenance team will contact the tenant within one business day to schedule the repair.';\n  } else if (name === 'book_showing') {\n    const id = 'SH-' + rand();\n    records.push({ type: 'showing', 'Request ID': id, 'Date': stamp, 'Name': a.name || '', 'Phone': phone,\n      'Email': a.email || '', 'Area': a.area || '', 'Bedrooms': a.bedrooms || '', 'Budget': a.budget || '',\n      'Move-in Date': a.move_in_date || '', 'Pets': a.pets || '', 'Preferred Time': a.preferred_time || '',\n      'Language': a.language || 'English', 'Status': 'Pending confirmation', 'Call ID': callId });\n    result = 'Showing request ' + id + ' saved for ' + (a.preferred_time || 'the requested time') + '. A leasing agent will call to confirm the exact time.';\n  } else if (name === 'take_message') {\n    const id = 'MSG-' + rand();\n    records.push({ type: 'message', 'Message ID': id, 'Date': stamp, 'Caller Type': a.caller_type || '',\n      'Name': a.name || '', 'Phone': phone, 'Property': a.property_address || '', 'Message': a.message || '',\n      'Language': a.language || 'English', 'Call ID': callId });\n    result = 'Message ' + id + ' recorded. A manager will call back.';\n  } else {\n    result = 'Unknown tool: ' + name;\n  }\n  results.push({ toolCallId: tc.id, result });\n}\n\nreturn [{ json: { results, records } }];"
+      }
+    },
+    {
+      "id": "109dee5d-58bc-4d89-9fb8-256dab08c847",
+      "name": "Reply to Vapi",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        740,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ results: $json.results }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "36252366-a2c9-43cc-bd71-f17db4141851",
+      "name": "Split Records",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        980,
+        0
+      ],
+      "parameters": {
+        "jsCode": "return $('Process Tool Calls').first().json.records.map(r => ({ json: r }));"
+      }
+    },
+    {
+      "id": "ef90bfff-c3b8-449e-94f5-45dcf41b1ab7",
+      "name": "Record Type",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1220,
+        0
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "b6f68603-4ff6-4d9a-8bc9-eb3953fecd37",
+                    "leftValue": "={{ $json.type }}",
+                    "rightValue": "maintenance",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Maintenance"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "e8e3e178-d90b-4d24-8690-f77266ea1d33",
+                    "leftValue": "={{ $json.type }}",
+                    "rightValue": "showing",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Showing"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "661b4b53-91d0-4ab4-a766-f26bb41c92a1",
+                    "leftValue": "={{ $json.type }}",
+                    "rightValue": "message",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Message"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f4076187-9851-4f48-9ecf-f03b766bf39c",
+      "name": "Save Maintenance Ticket",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1480,
+        -200
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Maintenance"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "7a637a9c-7d86-43c0-9db0-524e91debf4b",
+      "name": "Save Showing Request",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1480,
+        0
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Showings"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "3fe0202b-1749-4d49-b36e-b2b7bdcb204c",
+      "name": "Save Message",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1480,
+        200
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Messages"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "78805ee7-5d0c-43ce-b416-64d4ec993ba3",
+      "name": "Emergency or Urgent?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1720,
+        -200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "97f31b75-1570-4d4b-b9ba-bd81a4971959",
+              "leftValue": "={{ $('Record Type').item.json.Urgency }}",
+              "rightValue": "emergency",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "16a656f9-4dff-49a8-9374-187c56e9e729",
+              "leftValue": "={{ $('Record Type').item.json.Urgency }}",
+              "rightValue": "urgent",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "05e64702-7ae5-48fe-bd54-7095c606cf42",
+      "name": "Alert On-Call Team",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1960,
+        -220
+      ],
+      "webhookId": "969857f7-76e6-4632-87a8-850664c387b9",
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "sendTo": "oncall@yourcompany.com",
+        "subject": "={{ '[' + $('Record Type').item.json.Urgency.toUpperCase() + '] ' + $('Record Type').item.json['Ticket ID'] + ' - ' + $('Record Type').item.json.Address }}",
+        "emailType": "text",
+        "message": "={{ 'New ' + $('Record Type').item.json.Urgency + ' maintenance request from Ava (AI receptionist)\\n\\nTicket: ' + $('Record Type').item.json['Ticket ID'] + '\\nTenant: ' + $('Record Type').item.json['Tenant Name'] + '\\nPhone: ' + $('Record Type').item.json.Phone + '\\nAddress: ' + $('Record Type').item.json.Address + ' ' + $('Record Type').item.json.Unit + '\\nIssue: ' + $('Record Type').item.json.Issue + '\\nPermission to enter: ' + $('Record Type').item.json['Permission To Enter'] + '\\n\\nPlease call the tenant back now.' }}",
+        "options": {
+          "appendAttribution": false
+        }
+      }
+    },
+    {
+      "id": "277bbc6e-f733-49ca-bab1-99fd3aefd64e",
+      "name": "Acknowledge Report",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        500,
+        260
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\"ok\": true}",
+        "options": {}
+      }
+    },
+    {
+      "id": "2aa80eed-6c43-44a8-80d6-1dddc0177813",
+      "name": "Extract Call Report",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        740,
+        260
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "00b3828b-618e-4b7f-8d96-6be81f498adb",
+              "name": "Call ID",
+              "value": "={{ $json.body.message.call?.id }}",
+              "type": "string"
+            },
+            {
+              "id": "e183d891-1ba1-404c-bcae-f03153bdd823",
+              "name": "Date",
+              "value": "={{ $json.body.message.startedAt || $now.toISO() }}",
+              "type": "string"
+            },
+            {
+              "id": "1edc50f8-3e94-47b3-b740-7b7bfe8299ac",
+              "name": "Caller",
+              "value": "={{ $json.body.message.call?.customer?.number || $json.body.message.customer?.number || 'Web call' }}",
+              "type": "string"
+            },
+            {
+              "id": "dd7e6109-b1de-4c23-aef2-9372e4650b8b",
+              "name": "Duration (s)",
+              "value": "={{ Math.round($json.body.message.durationSeconds || 0) }}",
+              "type": "number"
+            },
+            {
+              "id": "e32c981b-e038-4a9e-96b6-39694f48c721",
+              "name": "Ended Reason",
+              "value": "={{ $json.body.message.endedReason }}",
+              "type": "string"
+            },
+            {
+              "id": "c3c7483c-6ba7-4c99-9ba5-b89e770b76c3",
+              "name": "Summary",
+              "value": "={{ $json.body.message.analysis?.summary || $json.body.message.summary || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "a02d306f-9177-45b8-bb51-da3f188c8574",
+              "name": "Recording",
+              "value": "={{ $json.body.message.artifact?.recordingUrl || $json.body.message.recordingUrl || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "1a746acd-e082-4f0f-b6f1-5c4cc662b78d",
+              "name": "Transcript",
+              "value": "={{ $json.body.message.artifact?.transcript || $json.body.message.transcript || '' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "05ca5bad-2e8d-464c-8aa3-c3ca500ef076",
+      "name": "Log Call",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        980,
+        260
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Call Log"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "69a1da5f-5bee-4bd0-b2b4-ba69829cfee5",
+      "name": "Email Call Summary",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1220,
+        260
+      ],
+      "webhookId": "616e9851-963a-4660-895a-58f1d907de1c",
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "sendTo": "office@yourcompany.com",
+        "subject": "={{ 'Ava call summary - ' + $('Extract Call Report').item.json.Caller }}",
+        "emailType": "text",
+        "message": "={{ 'Caller: ' + $('Extract Call Report').item.json.Caller + '\\nDuration: ' + $('Extract Call Report').item.json['Duration (s)'] + ' s\\n\\nSummary:\\n' + $('Extract Call Report').item.json.Summary + '\\n\\nRecording: ' + $('Extract Call Report').item.json.Recording + '\\n\\nTranscript:\\n' + $('Extract Call Report').item.json.Transcript }}",
+        "options": {
+          "appendAttribution": false
+        }
+      }
+    },
+    {
+      "id": "ee806d41-7a94-4435-b65e-91d0f93fe20a",
+      "name": "Acknowledge Other Events",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        500,
+        460
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\"ok\": true}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Vapi Webhook": {
+      "main": [
+        [
+          {
+            "node": "Message Type",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message Type": {
+      "main": [
+        [
+          {
+            "node": "Process Tool Calls",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Acknowledge Report",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Acknowledge Other Events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process Tool Calls": {
+      "main": [
+        [
+          {
+            "node": "Reply to Vapi",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply to Vapi": {
+      "main": [
+        [
+          {
+            "node": "Split Records",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Records": {
+      "main": [
+        [
+          {
+            "node": "Record Type",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Type": {
+      "main": [
+        [
+          {
+            "node": "Save Maintenance Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Save Showing Request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Save Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Maintenance Ticket": {
+      "main": [
+        [
+          {
+            "node": "Emergency or Urgent?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Emergency or Urgent?": {
+      "main": [
+        [
+          {
+            "node": "Alert On-Call Team",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Acknowledge Report": {
+      "main": [
+        [
+          {
+            "node": "Extract Call Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Call Report": {
+      "main": [
+        [
+          {
+            "node": "Log Call",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Call": {
+      "main": [
+        [
+          {
+            "node": "Email Call Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Chicago"
+  }
+}

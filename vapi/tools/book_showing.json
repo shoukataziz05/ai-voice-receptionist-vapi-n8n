@@ -1,0 +1,61 @@
+{
+  "type": "function",
+  "function": {
+    "name": "book_showing",
+    "description": "Saves a request to see a rental property and returns a request number. Call it after you have the caller's name, phone number, what they are looking for and their preferred day and time. A leasing agent confirms the exact time later.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Caller's full name"
+        },
+        "callback_number": {
+          "type": "string",
+          "description": "Best phone number"
+        },
+        "email": {
+          "type": "string",
+          "description": "Email address, if given"
+        },
+        "area": {
+          "type": "string",
+          "description": "Preferred area or neighborhood"
+        },
+        "bedrooms": {
+          "type": "string",
+          "description": "Number of bedrooms wanted"
+        },
+        "budget": {
+          "type": "string",
+          "description": "Monthly rent budget"
+        },
+        "move_in_date": {
+          "type": "string",
+          "description": "Desired move-in date"
+        },
+        "pets": {
+          "type": "string",
+          "description": "Any pets"
+        },
+        "preferred_time": {
+          "type": "string",
+          "description": "Preferred day and time for the showing"
+        },
+        "language": {
+          "type": "string",
+          "description": "English or Spanish"
+        }
+      },
+      "required": [
+        "name",
+        "callback_number",
+        "preferred_time"
+      ]
+    }
+  },
+  "server": {
+    "url": "https://YOUR-N8N-DOMAIN/webhook/vapi-ava",
+    "timeoutSeconds": 20
+  }
+}

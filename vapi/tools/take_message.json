@@ -1,0 +1,52 @@
+{
+  "type": "function",
+  "function": {
+    "name": "take_message",
+    "description": "Records a message for the office or a property manager and returns a message number. Use it for property owners, people who want the company to manage their property, and anything that is not a repair or a showing.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "caller_type": {
+          "type": "string",
+          "enum": [
+            "current_owner",
+            "new_owner_lead",
+            "tenant",
+            "other"
+          ],
+          "description": "Who is calling"
+        },
+        "name": {
+          "type": "string",
+          "description": "Caller's full name"
+        },
+        "callback_number": {
+          "type": "string",
+          "description": "Best phone number"
+        },
+        "property_address": {
+          "type": "string",
+          "description": "Property address, if relevant"
+        },
+        "message": {
+          "type": "string",
+          "description": "The message, including for new owners how many properties they have, where, and the best time to call"
+        },
+        "language": {
+          "type": "string",
+          "description": "English or Spanish"
+        }
+      },
+      "required": [
+        "caller_type",
+        "name",
+        "callback_number",
+        "message"
+      ]
+    }
+  },
+  "server": {
+    "url": "https://YOUR-N8N-DOMAIN/webhook/vapi-ava",
+    "timeoutSeconds": 20
+  }
+}
